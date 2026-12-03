@@ -21,7 +21,7 @@ Mostly in the controller. Every turn it reads five or six getters just so the vi
 
 How did your approach to GenAI shift across all three projects?
 
-[One or two sentences on how you used GenAI in Projects 1 and 2, from your GenAI notes.] In this project it went from helping draft our scope and spec to generating a first version of the code from our spec, and that changed what my job was. Since I could get working code quickly, the real work became reading it closely enough to defend it and testing it against what we said we would build. It was good at following a clear spec and at listing the classes a feature would touch. It was worse at catching bugs that only show up between layers. The New York crash slipped through until a review compared the controller and the model side by side. The lesson for me was to give it the spec and the existing code together, then run everything myself before trusting it.
+In Project 1, I mostly used GenAI to get a better understanding of the assignment and to put together a solid plan before writing any code. In this project it went from helping draft our scope and spec to generating a first version of the code from our spec, and that changed what my job was. Since I could get working code quickly, the real work became reading it closely enough to defend it and testing it against what we said we would build. It was good at following a clear spec and at listing the classes a feature would touch. It was worse at catching bugs that only show up between layers. The New York crash slipped through until a review compared the controller and the model side by side. The lesson for me was to give it the spec and the existing code together, then run everything myself before trusting it.
 
 GenAI Statement
 
