@@ -13,8 +13,9 @@ import java.util.Set;
  * All state and rules of a snake draft. Never prints and never reads input.
  *
  * The TurnQueue holds the teams still waiting to pick in the current round.
- * When it empties, the next round refills it: odd rounds in order 1..N,
- * even rounds in reverse N..1. That refill is the snake.
+ * When it empties, the next round refills it from that round's planned
+ * order in roundOrders. Planned orders start as the snake (odd rounds 1..N,
+ * even rounds N..1) and change only when teams trade future picks.
  */
 public class DraftModel {
 
@@ -22,24 +23,58 @@ public class DraftModel {
     private final Map<String, Player> pool;
     private final Set<String> draftedNames;
     private final TurnQueue<Team> turnQueue;
+    private final List<List<Team>> roundOrders;
     private final int totalRounds;
+    private final Map<String, Integer> positionLimits;
     private int currentRound;
     private int pickNumber;
     private boolean draftOver;
 
     /**
-     * Builds the pool and fills the queue with the teams in round-1 order.
+     * The roster limits the full program uses: at most 2 QB, 4 RB, 4 WR,
+     * 2 TE, 1 K and 1 DEF per team.
+     *
+     * @return a new, modifiable map of position to maximum count
+     */
+    public static Map<String, Integer> defaultPositionLimits() {
+        Map<String, Integer> limits = new LinkedHashMap<>();
+        limits.put("QB", 2);
+        limits.put("RB", 4);
+        limits.put("WR", 4);
+        limits.put("TE", 2);
+        limits.put("K", 1);
+        limits.put("DEF", 1);
+        return limits;
+    }
+
+    /**
+     * Builds a draft with no position limits.
      *
      * @param teams       the teams, in round-1 pick order
      * @param players     the draftable players
      * @param totalRounds how many rounds to draft
-     * @throws IllegalArgumentException for null arguments or elements, fewer
-     *         than 2 teams, totalRounds < 1, duplicate team or player names, or
-     *         fewer players than teams * rounds
+     * @throws IllegalArgumentException as in the four-argument constructor
      */
     public DraftModel(List<Team> teams, Collection<Player> players,
         int totalRounds) {
-        if (teams == null || players == null) {
+        this(teams, players, totalRounds, new LinkedHashMap<String, Integer>());
+    }
+
+    /**
+     * Builds the pool and fills the queue with the teams in round-1 order.
+     *
+     * @param teams          the teams, in round-1 pick order
+     * @param players        the draftable players
+     * @param totalRounds    how many rounds to draft
+     * @param positionLimits most players of each position one team may
+     *                       draft (positions not listed have no limit)
+     * @throws IllegalArgumentException for null arguments or elements, fewer
+     *         than 2 teams, totalRounds < 1, duplicate team or player names,
+     *         fewer players than teams * rounds, or a limit below 1
+     */
+    public DraftModel(List<Team> teams, Collection<Player> players,
+        int totalRounds, Map<String, Integer> positionLimits) {
+        if (teams == null || players == null || positionLimits == null) {
             throw new IllegalArgumentException("Teams and players are required.");
         }
         if (teams.size() < 2) {
@@ -79,17 +114,29 @@ public class DraftModel {
                 + ".");
         }
 
-        int possibleRounds = maxRounds(pool.values(), teams.size());
-        if (totalRounds > possibleRounds) {
-            throw new IllegalArgumentException("With one player per position "
-                + "per team, this pool allows at most " + possibleRounds
-                + " round(s) for " + teams.size() + " teams.");
-        }
-
         this.teams = new ArrayList<>(teams);
         this.draftedNames = new HashSet<>();
         this.turnQueue = new TurnQueue<>();
         this.totalRounds = totalRounds;
+        this.roundOrders = new ArrayList<>();
+        for (int round = 1; round <= totalRounds; round++) {
+            List<Team> order = new ArrayList<>(this.teams);
+            if (round % 2 == 0) {
+                Collections.reverse(order);
+            }
+            roundOrders.add(order);
+        }
+        this.positionLimits = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> entry : positionLimits.entrySet()) {
+            if (entry.getKey() == null || entry.getKey().trim().isEmpty()
+                || entry.getValue() == null || entry.getValue() < 1) {
+                throw new IllegalArgumentException(
+                    "Each position limit needs a position and a value of "
+                    + "at least 1.");
+            }
+            this.positionLimits.put(entry.getKey().trim().toUpperCase(),
+                entry.getValue());
+        }
         this.currentRound = 1;
         this.pickNumber = 1;
         this.draftOver = false;
@@ -102,10 +149,8 @@ public class DraftModel {
      * @param playerName the player's name (case and spacing ignored)
      * @return the drafted player
      * @throws IllegalArgumentException if the name is null, blank, unknown,
-     *         already drafted, if the team on the clock already has a player
-     *         at that position, or if the pick would make it impossible for
-     *         every team to finish with one player per position (no state
-     *         changes)
+     *         already drafted, or would put the team over a position limit
+     *         while it still has a legal pick (no state changes)
      * @throws IllegalStateException if the draft is over (no state changes)
      */
     public Player makePick(String playerName) {
@@ -124,22 +169,14 @@ public class DraftModel {
             throw new IllegalArgumentException(
                 "No player named \"" + playerName.trim() + "\" in the pool.");
         }
-
         Team onClock = turnQueue.peek();
-        Player candidate = pool.get(key);
-        for (Player owned : onClock.getRoster()) {
-            if (positionKey(owned).equals(positionKey(candidate))) {
-                throw new IllegalArgumentException(onClock.getName()
-                    + " already has a " + candidate.getPosition() + " ("
-                    + owned.getName() + "). Each team can draft only one "
-                    + "player per position.");
-            }
-        }
-        if (!canStillFinish(onClock, candidate)) {
-            throw new IllegalArgumentException("Drafting "
-                + candidate.getName() + " now would leave some team unable "
-                + "to fill every round with a different position. Pick a "
-                + "different position.");
+        Player wanted = pool.get(key);
+        if (isFull(onClock, wanted.getPosition()) && hasLegalPick(onClock)) {
+            String pos = wanted.getPosition().toUpperCase();
+            throw new IllegalArgumentException(onClock.getName()
+                + " already has " + getPositionCount(onClock, pos) + " " + pos
+                + (getPositionCount(onClock, pos) == 1 ? "" : "s")
+                + ", the most allowed. Pick a different position.");
         }
 
         // All checks passed: now change state.
@@ -199,141 +236,123 @@ public class DraftModel {
         return Collections.unmodifiableList(new ArrayList<>(pool.values()));
     }
 
+    /**
+     * Swaps two future picks: team A's pick in roundA goes to team B, and
+     * team B's pick in roundB goes to team A. If a team owns two picks in a
+     * round (from an earlier trade), its first one in that round is traded.
+     *
+     * @param teamA  name of the first team (case and spacing ignored)
+     * @param roundA round of the first team's pick
+     * @param teamB  name of the second team
+     * @param roundB round of the second team's pick
+     * @throws IllegalArgumentException if a name is null, blank or unknown,
+     *         both names are the same team, a round is not after the current
+     *         round or is past the last round, or a team owns no pick in its
+     *         round (no state changes)
+     * @throws IllegalStateException if the draft is over (no state changes)
+     */
+    public void tradePicks(String teamA, int roundA, String teamB,
+        int roundB) {
+        if (draftOver) {
+            throw new IllegalStateException("The draft is over.");
+        }
+        Team a = findTeam(teamA);
+        Team b = findTeam(teamB);
+        if (a == b) {
+            throw new IllegalArgumentException(
+                "A team cannot trade with itself.");
+        }
+        checkFutureRound(roundA);
+        checkFutureRound(roundB);
+        List<Team> orderA = roundOrders.get(roundA - 1);
+        List<Team> orderB = roundOrders.get(roundB - 1);
+        int slotA = orderA.indexOf(a);
+        int slotB = orderB.indexOf(b);
+        if (slotA < 0) {
+            throw new IllegalArgumentException(a.getName()
+                + " has no pick in round " + roundA + ".");
+        }
+        if (slotB < 0) {
+            throw new IllegalArgumentException(b.getName()
+                + " has no pick in round " + roundB + ".");
+        }
+
+        // All checks passed: now change state.
+        orderA.set(slotA, b);
+        orderB.set(slotB, a);
+    }
+
+    /**
+     * @param round a round from 1 to the total number of rounds
+     * @return a read-only copy of that round's planned pick order
+     * @throws IllegalArgumentException if the round is out of range
+     */
+    public List<Team> getRoundOrder(int round) {
+        if (round < 1 || round > totalRounds) {
+            throw new IllegalArgumentException("Round must be from 1 to "
+                + totalRounds + ".");
+        }
+        return Collections.unmodifiableList(
+            new ArrayList<>(roundOrders.get(round - 1)));
+    }
+
+    /**
+     * @return a read-only map of position to the most players of that
+     *         position one team may draft (empty if there are no limits)
+     */
+    public Map<String, Integer> getPositionLimits() {
+        return Collections.unmodifiableMap(positionLimits);
+    }
+
+    /**
+     * @param team     a team
+     * @param position a position such as "QB" (case ignored)
+     * @return how many players of that position the team has drafted
+     */
+    public int getPositionCount(Team team, String position) {
+        int count = 0;
+        for (Player p : team.getRoster()) {
+            if (p.getPosition().equalsIgnoreCase(position)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * @param teamName a team name (case and spacing ignored)
+     * @return the future rounds (after the current one) in which that team
+     *         owns at least one pick, in order; empty if none
+     * @throws IllegalArgumentException if the name is null, blank or unknown
+     */
+    public List<Integer> getTradeableRounds(String teamName) {
+        Team team = findTeam(teamName);
+        List<Integer> rounds = new ArrayList<>();
+        if (draftOver) {
+            return rounds;
+        }
+        for (int round = currentRound + 1; round <= totalRounds; round++) {
+            if (roundOrders.get(round - 1).contains(team)) {
+                rounds.add(round);
+            }
+        }
+        return rounds;
+    }
+
     /** @return a read-only list of all teams in round-1 order */
     public List<Team> getTeams() {
         return Collections.unmodifiableList(teams);
     }
 
     /**
-     * The most rounds a draft can have when every team may hold at most one
-     * player per position.
+     * Lowercases and removes everything except letters and digits, so
+     * "C.J. Stroud", "cj stroud" and "CJStroud" all match.
      *
-     * @param players   the draftable players
-     * @param teamCount number of teams
-     * @return the largest feasible number of rounds (0 if none)
+     * @param name a name
+     * @return the normalized key
      */
-    public static int maxRounds(Collection<Player> players, int teamCount) {
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        for (Player p : players) {
-            if (p != null) {
-                counts.merge(positionKey(p), 1, Integer::sum);
-            }
-        }
-        int[] supply = new int[counts.size()];
-        int i = 0;
-        for (int c : counts.values()) {
-            supply[i++] = c;
-        }
-        boolean[][] has = new boolean[teamCount][supply.length];
-        for (int rounds = supply.length; rounds >= 1; rounds--) {
-            int[] needs = new int[teamCount];
-            java.util.Arrays.fill(needs, rounds);
-            if (canFill(needs, has, supply)) {
-                return rounds;
-            }
-        }
-        return 0;
-    }
-
-    /** Case-insensitive position key. */
-    private static String positionKey(Player p) {
-        return p.getPosition().trim().toUpperCase();
-    }
-
-    /**
-     * After the team on the clock takes the candidate, can every team still
-     * fill all its remaining rounds with positions it does not have yet?
-     */
-    private boolean canStillFinish(Team picker, Player candidate) {
-        Map<String, Integer> index = new LinkedHashMap<>();
-        for (Player p : pool.values()) {
-            index.putIfAbsent(positionKey(p), index.size());
-        }
-        int[] supply = new int[index.size()];
-        for (Player p : pool.values()) {
-            if (p != candidate) {
-                supply[index.get(positionKey(p))]++;
-            }
-        }
-        int[] needs = new int[teams.size()];
-        boolean[][] has = new boolean[teams.size()][supply.length];
-        for (int t = 0; t < teams.size(); t++) {
-            Team team = teams.get(t);
-            needs[t] = totalRounds - team.getRoster().size()
-                - (team == picker ? 1 : 0);
-            for (Player owned : team.getRoster()) {
-                Integer idx = index.get(positionKey(owned));
-                if (idx != null) {
-                    has[t][idx] = true;
-                }
-            }
-            if (team == picker) {
-                has[t][index.get(positionKey(candidate))] = true;
-            }
-        }
-        return canFill(needs, has, supply);
-    }
-
-    /**
-     * Max-flow check: team t needs needs[t] more players, each at a position
-     * it does not hold (has[t][p] false), at most one per position, and
-     * position p has supply[p] players left.
-     */
-    private static boolean canFill(int[] needs, boolean[][] has, int[] supply) {
-        int n = needs.length;
-        int m = supply.length;
-        int source = 0;
-        int sink = n + m + 1;
-        int[][] cap = new int[sink + 1][sink + 1];
-        int total = 0;
-        for (int t = 0; t < n; t++) {
-            cap[source][1 + t] = Math.max(0, needs[t]);
-            total += Math.max(0, needs[t]);
-            for (int p = 0; p < m; p++) {
-                cap[1 + t][1 + n + p] = has[t][p] ? 0 : 1;
-            }
-        }
-        for (int p = 0; p < m; p++) {
-            cap[1 + n + p][sink] = supply[p];
-        }
-        int flow = 0;
-        while (true) {
-            int[] parent = new int[sink + 1];
-            java.util.Arrays.fill(parent, -1);
-            parent[source] = source;
-            java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
-            queue.add(source);
-            while (!queue.isEmpty() && parent[sink] < 0) {
-                int u = queue.poll();
-                for (int v = 0; v <= sink; v++) {
-                    if (parent[v] < 0 && cap[u][v] > 0) {
-                        parent[v] = u;
-                        queue.add(v);
-                    }
-                }
-            }
-            if (parent[sink] < 0) {
-                break;
-            }
-            int push = Integer.MAX_VALUE;
-            for (int v = sink; v != source; v = parent[v]) {
-                push = Math.min(push, cap[parent[v]][v]);
-            }
-            for (int v = sink; v != source; v = parent[v]) {
-                cap[parent[v]][v] -= push;
-                cap[v][parent[v]] += push;
-            }
-            flow += push;
-        }
-        return flow == total;
-    }
-
-    /**
-     * Lowercases and removes all whitespace, so "Patrick  Mahomes",
-     * "patrick mahomes" and "PatrickMahomes" all match.
-     */
-    static String normalize(String name) {
-        return name.toLowerCase().replaceAll("\\s+", "");
+    public static String normalize(String name) {
+        return name.toLowerCase().replaceAll("[^a-z0-9]", "");
     }
 
     /** Moves to the next round (or ends the draft) when the queue empties. */
@@ -349,17 +368,61 @@ public class DraftModel {
         refillQueue();
     }
 
-    /** Fills the queue for the current round: odd 1..N, even N..1. */
+    /** Fills the queue with the current round's planned order. */
     private void refillQueue() {
-        if (currentRound % 2 == 1) {
-            for (int i = 0; i < teams.size(); i++) {
-                turnQueue.enqueue(teams.get(i));
+        for (Team team : roundOrders.get(currentRound - 1)) {
+            turnQueue.enqueue(team);
+        }
+    }
+
+    /**
+     * @param name a team name (case and spacing ignored)
+     * @return the matching team
+     * @throws IllegalArgumentException if the name is null, blank or unknown
+     */
+    private Team findTeam(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Enter a team name.");
+        }
+        String key = normalize(name);
+        for (Team team : teams) {
+            if (normalize(team.getName()).equals(key)) {
+                return team;
             }
         }
-        else {
-            for (int i = teams.size() - 1; i >= 0; i--) {
-                turnQueue.enqueue(teams.get(i));
+        throw new IllegalArgumentException(
+            "No team named \"" + name.trim() + "\".");
+    }
+
+    /** @return true if the team has reached its limit for this position */
+    private boolean isFull(Team team, String position) {
+        Integer limit = positionLimits.get(position.toUpperCase());
+        return limit != null && getPositionCount(team, position) >= limit;
+    }
+
+    /**
+     * @return true if some player still in the pool fits under the team's
+     *         limits. If none does, limits are waived so the draft can't stall.
+     */
+    private boolean hasLegalPick(Team team) {
+        for (Player p : pool.values()) {
+            if (!isFull(team, p.getPosition())) {
+                return true;
             }
+        }
+        return false;
+    }
+
+    /** Throws unless round is after the current round and not past the end. */
+    private void checkFutureRound(int round) {
+        if (round <= currentRound || round > totalRounds) {
+            if (currentRound >= totalRounds) {
+                throw new IllegalArgumentException(
+                    "No future rounds are left to trade.");
+            }
+            throw new IllegalArgumentException("Only picks in rounds "
+                + (currentRound + 1) + " to " + totalRounds
+                + " can be traded.");
         }
     }
 }

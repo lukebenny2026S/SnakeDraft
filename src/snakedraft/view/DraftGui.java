@@ -8,13 +8,16 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Toolkit;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -99,6 +102,11 @@ public class DraftGui extends JFrame {
     private final JLabel status = new JLabel(" ");
     private Team onClock;
     private boolean draftOver;
+    private Set<String> fullPositions = new HashSet<>();
+    private Map<String, Integer> limits = new LinkedHashMap<>();
+    private TradeActions tradeActions;
+    private final JButton tradeButton = new JButton("Trade Picks...");
+    private final JMenuItem tradeMenuItem = new JMenuItem("Trade Picks...");
 
     /** Creates the (hidden) main window. */
     public DraftGui() {
@@ -126,6 +134,17 @@ public class DraftGui extends JFrame {
         this.newDraftListener = listener;
     }
 
+    /** @param actions what the trade window may ask for and do */
+    public void setTradeActions(TradeActions actions) {
+        this.tradeActions = actions;
+    }
+
+    private void openTradeDialog() {
+        if (tradeActions != null) {
+            TradeDialog.show(this, tradeActions);
+        }
+    }
+
     // ------------------------------------------------------------- building
 
     private JPanel buildHeader() {
@@ -144,7 +163,14 @@ public class DraftGui extends JFrame {
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
         top.add(title, BorderLayout.WEST);
-        top.add(roundLabel, BorderLayout.EAST);
+        tradeButton.setEnabled(false);
+        tradeButton.setFocusable(false);
+        tradeButton.addActionListener(e -> openTradeDialog());
+        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 14, 0));
+        east.setOpaque(false);
+        east.add(roundLabel);
+        east.add(tradeButton);
+        top.add(east, BorderLayout.EAST);
         top.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         clockLabel.setForeground(AMBER);
@@ -277,7 +303,7 @@ public class DraftGui extends JFrame {
         bar.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xcfd4de)),
             BorderFactory.createEmptyBorder(6, 16, 6, 16)));
-        status.setText("Select a player and press Draft (or Enter). Greyed-out players are positions the team on the clock already has.");
+        status.setText("Select a player and press Draft (or Enter). Greyed-out players are at a position limit for the team on the clock.");
         bar.add(status, BorderLayout.CENTER);
         return bar;
     }
@@ -289,7 +315,12 @@ public class DraftGui extends JFrame {
         again.addActionListener(e -> newDraftListener.run());
         JMenuItem quit = new JMenuItem("Quit");
         quit.addActionListener(e -> dispose());
+        tradeMenuItem.setEnabled(false);
+        tradeMenuItem.setAccelerator(javax.swing.KeyStroke.getKeyStroke(
+            KeyEvent.VK_T, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+        tradeMenuItem.addActionListener(e -> openTradeDialog());
         draft.add(again);
+        draft.add(tradeMenuItem);
         draft.addSeparator();
         draft.add(quit);
         bar.add(draft);
@@ -306,6 +337,16 @@ public class DraftGui extends JFrame {
     public void showState(BoardState s) {
         onClock = s.onClock();
         draftOver = s.over;
+        limits = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : s.limits.entrySet()) {
+            limits.put(e.getKey().toUpperCase(), e.getValue());
+        }
+        fullPositions = new HashSet<>();
+        for (String pos : s.fullPositions) {
+            fullPositions.add(pos.toUpperCase());
+        }
+        tradeButton.setEnabled(s.canTrade && tradeActions != null);
+        tradeMenuItem.setEnabled(s.canTrade && tradeActions != null);
 
         if (s.over) {
             roundLabel.setText("Draft complete  |  " + s.totalRounds
@@ -315,10 +356,12 @@ public class DraftGui extends JFrame {
         else {
             roundLabel.setText("Round " + s.round + " of " + s.totalRounds
                 + "  |  Pick " + s.pick
-                + (s.reversed ? "  |  reverse order" : "  |  forward order"));
+                + (s.reversed ? "  |  reverse order" : "  |  forward order")
+                + (s.hasTradedPicks() ? "  |  includes traded picks" : ""));
             clockLabel.setText(onClock.getName() + " is on the clock");
         }
-        track.setState(s.turnOrder, s.over ? s.turnOrder.size() : s.clockIndex);
+        track.setState(s.turnOrder, s.traded,
+            s.over ? s.turnOrder.size() : s.clockIndex);
 
         buildFilters(s.available);
         playerModel.setPlayers(s.available);
@@ -351,6 +394,11 @@ public class DraftGui extends JFrame {
             + player.getPosition() + ")", OK);
     }
 
+    /** Shows a neutral confirmation (for example after a trade). */
+    public void showInfo(String message) {
+        setStatus(message, OK);
+    }
+
     /** Shows an error without changing the draft. */
     public void showError(String message) {
         setStatus(message, BAD);
@@ -374,9 +422,22 @@ public class DraftGui extends JFrame {
             return;
         }
         int n = team.getRoster().size();
-        rosterTitle.setText(team.getName() + ": " + n
+        StringBuilder counts = new StringBuilder();
+        for (Map.Entry<String, Integer> e : limits.entrySet()) {
+            int have = 0;
+            for (Player p : team.getRoster()) {
+                if (p.getPosition().trim().equalsIgnoreCase(e.getKey())) {
+                    have++;
+                }
+            }
+            counts.append(e.getKey()).append(' ').append(have).append('/')
+                .append(e.getValue()).append(have >= e.getValue() ? " (full)" : "")
+                .append("&nbsp;&nbsp; ");
+        }
+        rosterTitle.setText("<html>" + team.getName() + ": " + n
             + (n == 1 ? " player" : " players") + " drafted"
-            + (team == onClock ? "  (on the clock)" : ""));
+            + (team == onClock ? "  (on the clock)" : "")
+            + (counts.length() > 0 ? "<br>Limits: " + counts : "") + "</html>");
     }
 
     // --------------------------------------------------------------- filters
@@ -455,17 +516,10 @@ public class DraftGui extends JFrame {
             : playerModel.get(playerTable.convertRowIndexToModel(row));
     }
 
-    /** True if the team on the clock already holds a player at this position. */
+    /** True if the team on the clock is at its limit for this player's position. */
     private boolean isBlocked(Player p) {
-        if (onClock == null) {
-            return false;
-        }
-        for (Player owned : onClock.getRoster()) {
-            if (owned.getPosition().trim().equalsIgnoreCase(p.getPosition().trim())) {
-                return true;
-            }
-        }
-        return false;
+        return onClock != null
+            && fullPositions.contains(p.getPosition().trim().toUpperCase());
     }
 
     private void updateDraftButton() {
@@ -475,8 +529,9 @@ public class DraftGui extends JFrame {
             draftButton.setEnabled(false);
         }
         else if (p != null && isBlocked(p)) {
-            draftButton.setText(onClock.getName() + " already has a "
-                + p.getPosition());
+            String pos = p.getPosition().trim().toUpperCase();
+            draftButton.setText(onClock.getName() + " is at its " + pos
+                + " limit (" + limits.get(pos) + ")");
             draftButton.setEnabled(false);
         }
         else if (p == null) {

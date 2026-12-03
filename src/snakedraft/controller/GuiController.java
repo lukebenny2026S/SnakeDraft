@@ -2,7 +2,10 @@ package snakedraft.controller;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import snakedraft.model.DraftModel;
 import snakedraft.model.Player;
 import snakedraft.model.PlayerPool;
@@ -10,13 +13,14 @@ import snakedraft.model.Team;
 import snakedraft.view.BoardState;
 import snakedraft.view.DraftGui;
 import snakedraft.view.SetupDialog;
+import snakedraft.view.TradeActions;
 
 /**
  * Controller for the graphical view. Same job as DraftController: it takes
  * what the user did, calls the model, and tells the view what to show. All
- * draft rules stay in DraftModel.
+ * draft rules (snake order, position limits, trades) stay in DraftModel.
  */
-public class GuiController {
+public class GuiController implements TradeActions {
 
     private final DraftGui view;
     private DraftModel model;
@@ -34,6 +38,7 @@ public class GuiController {
         this.view = view;
         view.setPickListener(this::handlePick);
         view.setNewDraftListener(this::restart);
+        view.setTradeActions(this);
     }
 
     /**
@@ -61,7 +66,7 @@ public class GuiController {
             SetupDialog.Result r = SetupDialog.show(
                 view.isVisible() ? view : null,
                 Math.min(DraftController.MAX_TEAMS, pool.size()),
-                teamCount -> DraftModel.maxRounds(pool, teamCount));
+                teamCount -> pool.size() / teamCount);
             if (r == null) {
                 return false;
             }
@@ -70,8 +75,8 @@ public class GuiController {
                 for (String name : r.teamNames) {
                     teams.add(new Team(name));
                 }
-                model = new DraftModel(teams, PlayerPool.defaultPlayers(),
-                    r.rounds);
+                model = new DraftModel(teams, pool, r.rounds,
+                    DraftModel.defaultPositionLimits());
                 view.resetFilters();
                 refresh(null);
                 return true;
@@ -107,6 +112,63 @@ public class GuiController {
         view.showState(boardState(model, lastPicker));
     }
 
+    // ------------------------------------------------------------- trading
+
+    @Override
+    public List<String> teamNames() {
+        List<String> names = new ArrayList<>();
+        for (Team t : model.getTeams()) {
+            names.add(t.getName());
+        }
+        return names;
+    }
+
+    @Override
+    public int currentRound() {
+        return model.getCurrentRound();
+    }
+
+    @Override
+    public int totalRounds() {
+        return model.getTotalRounds();
+    }
+
+    @Override
+    public List<List<String>> roundOrders() {
+        return orderNames(model);
+    }
+
+    @Override
+    public List<List<Boolean>> tradedFlags() {
+        return allTradedFlags(model);
+    }
+
+    @Override
+    public List<Integer> tradeableRounds(String teamName) {
+        try {
+            return model.getTradeableRounds(teamName);
+        }
+        catch (IllegalArgumentException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    @Override
+    public String trade(String teamA, int roundA, String teamB, int roundB) {
+        try {
+            model.tradePicks(teamA, roundA, teamB, roundB);
+        }
+        catch (IllegalArgumentException | IllegalStateException e) {
+            return e.getMessage();
+        }
+        refresh(null);
+        view.showInfo(teamA + " traded its round " + roundA + " pick to "
+            + teamB + " for its round " + roundB + " pick.");
+        return null;
+    }
+
+    // ------------------------------------------------------- display data
+
     /**
      * Builds the plain-value snapshot the view draws.
      *
@@ -117,22 +179,83 @@ public class GuiController {
     static BoardState boardState(DraftModel model, Team lastPicker) {
         List<Team> teams = model.getTeams();
         int round = model.getCurrentRound();
-        List<Team> order = turnOrder(teams, round);
+        List<Team> order = new ArrayList<>(model.getRoundOrder(round));
+        List<Boolean> traded = tradedSlots(order, turnOrder(teams, round));
         int picksBefore = (model.getPickNumber() - 1) - (round - 1) * teams.size();
         int clock = model.isDraftOver() ? order.size()
             : Math.max(0, Math.min(picksBefore, order.size() - 1));
-        return new BoardState(order, clock, round, model.getTotalRounds(),
-            model.getPickNumber(), round % 2 == 0, model.isDraftOver(),
-            model.getAvailablePlayers(), teams, lastPicker);
+        Team onClock = model.isDraftOver() ? null : order.get(clock);
+        return new BoardState(order, traded, clock, round,
+            model.getTotalRounds(), model.getPickNumber(), round % 2 == 0,
+            model.isDraftOver(), model.getAvailablePlayers(), teams,
+            lastPicker, model.getPositionLimits(),
+            fullPositions(model, onClock),
+            !model.isDraftOver() && round < model.getTotalRounds());
     }
 
     /**
-     * The pick order for one round of the snake: odd rounds go 1..N, even
-     * rounds N..1 (the same rule DraftModel uses to refill its queue).
+     * Positions the team may not draft right now. Mirrors the model's own
+     * rule so the view can grey them out: a position is full at its limit,
+     * and the limits are waived if every available player is at a full
+     * position (the model would accept any pick then).
+     */
+    static Set<String> fullPositions(DraftModel model, Team team) {
+        Set<String> full = new LinkedHashSet<>();
+        if (team == null) {
+            return full;
+        }
+        for (Map.Entry<String, Integer> limit : model.getPositionLimits().entrySet()) {
+            if (model.getPositionCount(team, limit.getKey()) >= limit.getValue()) {
+                full.add(limit.getKey().toUpperCase());
+            }
+        }
+        for (Player p : model.getAvailablePlayers()) {
+            if (!full.contains(p.getPosition().toUpperCase())) {
+                return full;
+            }
+        }
+        return new LinkedHashSet<>();
+    }
+
+    /** Every round's pick order as team names (index 0 is round 1). */
+    static List<List<String>> orderNames(DraftModel model) {
+        List<List<String>> all = new ArrayList<>();
+        for (int round = 1; round <= model.getTotalRounds(); round++) {
+            List<String> names = new ArrayList<>();
+            for (Team t : model.getRoundOrder(round)) {
+                names.add(t.getName());
+            }
+            all.add(names);
+        }
+        return all;
+    }
+
+    /** For every round and slot: true if the pick differs from the snake's. */
+    static List<List<Boolean>> allTradedFlags(DraftModel model) {
+        List<List<Boolean>> all = new ArrayList<>();
+        for (int round = 1; round <= model.getTotalRounds(); round++) {
+            all.add(tradedSlots(model.getRoundOrder(round),
+                turnOrder(model.getTeams(), round)));
+        }
+        return all;
+    }
+
+    private static List<Boolean> tradedSlots(List<Team> actual, List<Team> snake) {
+        List<Boolean> flags = new ArrayList<>();
+        for (int i = 0; i < actual.size(); i++) {
+            flags.add(actual.get(i) != snake.get(i));
+        }
+        return flags;
+    }
+
+    /**
+     * The pick order the snake gives for one round, before any trades: odd
+     * rounds go 1..N, even rounds N..1 (the same rule DraftModel starts
+     * from). Used to tell which picks have been traded.
      *
      * @param teams teams in round-1 order
      * @param round 1-based round number
-     * @return the teams in the order they pick this round
+     * @return the teams in the order they would pick this round
      */
     static List<Team> turnOrder(List<Team> teams, int round) {
         List<Team> order = new ArrayList<>(teams);

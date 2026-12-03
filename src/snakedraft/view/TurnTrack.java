@@ -30,7 +30,7 @@ import snakedraft.model.Team;
  */
 class TurnTrack extends JPanel {
 
-    private static final int CHIP_W = 124;
+    private static final int CHIP_W = 134;
     private static final int CHIP_H = 60;
     private static final int GAP = 36;
     private static final int PAD = 24;
@@ -42,10 +42,12 @@ class TurnTrack extends JPanel {
     private static final Color DONE_FILL = new Color(0x15233f);
     private static final Color DONE_LINE = new Color(0x2a3b61);
     private static final Color ACTIVE = new Color(0xfca311);
+    private static final Color TRADED_LINE = new Color(0xc98a1c);
     private static final Color TEXT = new Color(0xe8eefc);
     private static final Color MUTED = new Color(0x7d8db3);
 
     private List<Team> order = new ArrayList<>();
+    private List<Boolean> traded = new ArrayList<>();
     private int clock;
     private float phase;
     private Consumer<Team> clickListener;
@@ -84,8 +86,9 @@ class TurnTrack extends JPanel {
         this.clickListener = listener;
     }
 
-    void setState(List<Team> turnOrder, int clockIndex) {
+    void setState(List<Team> turnOrder, List<Boolean> tradedSlots, int clockIndex) {
         this.order = new ArrayList<>(turnOrder);
+        this.traded = new ArrayList<>(tradedSlots);
         this.clock = clockIndex;
         revalidate();
         repaint();
@@ -181,15 +184,18 @@ class TurnTrack extends JPanel {
             r.height, 16, 16);
         g.setColor(active ? ACTIVE : done ? DONE_FILL : UPCOMING_FILL);
         g.fill(shape);
-        g.setColor(active ? ACTIVE.brighter() : done ? DONE_LINE : UPCOMING_LINE);
+        boolean isTraded = i < traded.size() && traded.get(i);
+        g.setColor(active ? ACTIVE.brighter() : done ? DONE_LINE
+            : isTraded ? TRADED_LINE : UPCOMING_LINE);
         g.setStroke(new BasicStroke(active ? 2.5f : 1.5f));
         g.draw(shape);
 
         // Pick-in-round label
-        Font small = getFont().deriveFont(Font.BOLD, 10.5f);
+        Font small = getFont().deriveFont(Font.BOLD, 10f);
         g.setFont(small);
-        g.setColor(active ? new Color(0x5a3a00) : MUTED);
-        String label = "PICK " + (i + 1);
+        g.setColor(active ? new Color(0x5a3a00) : isTraded && !done
+            ? TRADED_LINE.brighter() : MUTED);
+        String label = "PICK " + (i + 1) + (isTraded ? "  TRADED" : "");
         g.drawString(label, r.x + 12, r.y + 18);
 
         // Team name, shrunk with an ellipsis if needed
