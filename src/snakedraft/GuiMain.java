@@ -1,4 +1,5 @@
 package snakedraft;
+
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import snakedraft.controller.GuiController;

@@ -39,9 +39,7 @@ public class SetupDialog extends JDialog {
         }
     }
 
-    private static final int MAX_TEAMS = 12;
-
-    private final int poolSize;
+    private final java.util.function.IntUnaryOperator maxRoundsFor;
     private final JSpinner teamSpinner;
     private final JSpinner roundSpinner;
     private final JPanel namesPanel = new JPanel(new GridBagLayout());
@@ -50,10 +48,10 @@ public class SetupDialog extends JDialog {
     private Result result;
     private boolean firstBuild = true;
 
-    private SetupDialog(Component parent, int poolSize) {
+    private SetupDialog(Component parent, int maxTeams,
+        java.util.function.IntUnaryOperator maxRoundsFor) {
         super((java.awt.Frame)null, "New Snake Draft", true);
-        this.poolSize = poolSize;
-        int maxTeams = Math.min(MAX_TEAMS, poolSize);
+        this.maxRoundsFor = maxRoundsFor;
         teamSpinner = new JSpinner(new SpinnerNumberModel(Math.min(4, maxTeams),
             2, maxTeams, 1));
         roundSpinner = new JSpinner(new SpinnerNumberModel(1, 1, 1, 1));
@@ -106,12 +104,14 @@ public class SetupDialog extends JDialog {
     /**
      * Shows the dialog and blocks until it closes.
      *
-     * @param parent   component to center on (may be null)
-     * @param poolSize number of draftable players (limits rounds)
+     * @param parent        component to center on (may be null)
+     * @param maxTeams      most teams allowed
+     * @param maxRoundsFor  given a team count, the most rounds the pool allows
      * @return the choices, or null if cancelled
      */
-    public static Result show(Component parent, int poolSize) {
-        SetupDialog d = new SetupDialog(parent, poolSize);
+    public static Result show(Component parent, int maxTeams,
+        java.util.function.IntUnaryOperator maxRoundsFor) {
+        SetupDialog d = new SetupDialog(parent, maxTeams, maxRoundsFor);
         d.setVisible(true);
         return d.result;
     }
@@ -146,7 +146,7 @@ public class SetupDialog extends JDialog {
         namesPanel.revalidate();
         namesPanel.repaint();
 
-        int maxRounds = Math.max(1, poolSize / n);
+        int maxRounds = Math.max(1, maxRoundsFor.applyAsInt(n));
         // First build defaults to 5 rounds; later rebuilds keep the user's
         // choice, clamped to what the player pool can supply.
         int wanted = firstBuild ? 5 : (Integer)roundSpinner.getValue();

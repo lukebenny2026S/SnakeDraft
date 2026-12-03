@@ -55,11 +55,25 @@ public class GuiControllerTest {
             assertEquals(i / 3 + 1, s.round);
             assertEquals((i / 3) % 2 == 1, s.reversed);
             assertFalse(s.over);
-            model.makePick(model.getAvailablePlayers().get(0).getName());
+            pickFirstLegal();
         }
         BoardState end = GuiController.boardState(model, null);
         assertTrue(end.over);
         assertEquals(end.turnOrder.size(), end.clockIndex);
+    }
+
+    /** Drafts the first available player the position rule allows. */
+    private void pickFirstLegal() {
+        for (Player p : model.getAvailablePlayers()) {
+            try {
+                model.makePick(p.getName());
+                return;
+            }
+            catch (IllegalArgumentException e) {
+                // team already has that position; try the next one
+            }
+        }
+        throw new AssertionError("no legal pick");
     }
 
     @Test

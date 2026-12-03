@@ -27,8 +27,16 @@ public class ModelDriver {
             Team team = model.getTeamOnClock();
             int round = model.getCurrentRound();
             int pick = model.getPickNumber();
-            String name = model.getAvailablePlayers().get(0).getName();
-            Player p = model.makePick(name);
+            Player p = null;
+            for (Player candidate : model.getAvailablePlayers()) {
+                try {
+                    p = model.makePick(candidate.getName());
+                    break;
+                }
+                catch (IllegalArgumentException e) {
+                    // Rule said no (one per position); try the next player.
+                }
+            }
             System.out.println("Round " + round + ", pick " + pick + ": "
                 + team.getName() + " takes " + p);
         }

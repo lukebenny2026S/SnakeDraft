@@ -52,7 +52,7 @@ public class DraftController {
         if (teamCount < 0) {
             return null;
         }
-        int maxRounds = players.size() / teamCount;
+        int maxRounds = DraftModel.maxRounds(players, teamCount);
         int rounds = readInt(view, "Number of rounds (1-" + maxRounds + "): ",
             1, maxRounds);
         if (rounds < 0) {

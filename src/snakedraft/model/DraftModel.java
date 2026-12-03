@@ -79,6 +79,13 @@ public class DraftModel {
                 + ".");
         }
 
+        int possibleRounds = maxRounds(pool.values(), teams.size());
+        if (totalRounds > possibleRounds) {
+            throw new IllegalArgumentException("With one player per position "
+                + "per team, this pool allows at most " + possibleRounds
+                + " round(s) for " + teams.size() + " teams.");
+        }
+
         this.teams = new ArrayList<>(teams);
         this.draftedNames = new HashSet<>();
         this.turnQueue = new TurnQueue<>();
@@ -94,8 +101,11 @@ public class DraftModel {
      *
      * @param playerName the player's name (case and spacing ignored)
      * @return the drafted player
-     * @throws IllegalArgumentException if the name is null, blank, unknown, or
-     *         already drafted (no state changes)
+     * @throws IllegalArgumentException if the name is null, blank, unknown,
+     *         already drafted, if the team on the clock already has a player
+     *         at that position, or if the pick would make it impossible for
+     *         every team to finish with one player per position (no state
+     *         changes)
      * @throws IllegalStateException if the draft is over (no state changes)
      */
     public Player makePick(String playerName) {
@@ -113,6 +123,23 @@ public class DraftModel {
         if (!pool.containsKey(key)) {
             throw new IllegalArgumentException(
                 "No player named \"" + playerName.trim() + "\" in the pool.");
+        }
+
+        Team onClock = turnQueue.peek();
+        Player candidate = pool.get(key);
+        for (Player owned : onClock.getRoster()) {
+            if (positionKey(owned).equals(positionKey(candidate))) {
+                throw new IllegalArgumentException(onClock.getName()
+                    + " already has a " + candidate.getPosition() + " ("
+                    + owned.getName() + "). Each team can draft only one "
+                    + "player per position.");
+            }
+        }
+        if (!canStillFinish(onClock, candidate)) {
+            throw new IllegalArgumentException("Drafting "
+                + candidate.getName() + " now would leave some team unable "
+                + "to fill every round with a different position. Pick a "
+                + "different position.");
         }
 
         // All checks passed: now change state.
@@ -175,6 +202,130 @@ public class DraftModel {
     /** @return a read-only list of all teams in round-1 order */
     public List<Team> getTeams() {
         return Collections.unmodifiableList(teams);
+    }
+
+    /**
+     * The most rounds a draft can have when every team may hold at most one
+     * player per position.
+     *
+     * @param players   the draftable players
+     * @param teamCount number of teams
+     * @return the largest feasible number of rounds (0 if none)
+     */
+    public static int maxRounds(Collection<Player> players, int teamCount) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (Player p : players) {
+            if (p != null) {
+                counts.merge(positionKey(p), 1, Integer::sum);
+            }
+        }
+        int[] supply = new int[counts.size()];
+        int i = 0;
+        for (int c : counts.values()) {
+            supply[i++] = c;
+        }
+        boolean[][] has = new boolean[teamCount][supply.length];
+        for (int rounds = supply.length; rounds >= 1; rounds--) {
+            int[] needs = new int[teamCount];
+            java.util.Arrays.fill(needs, rounds);
+            if (canFill(needs, has, supply)) {
+                return rounds;
+            }
+        }
+        return 0;
+    }
+
+    /** Case-insensitive position key. */
+    private static String positionKey(Player p) {
+        return p.getPosition().trim().toUpperCase();
+    }
+
+    /**
+     * After the team on the clock takes the candidate, can every team still
+     * fill all its remaining rounds with positions it does not have yet?
+     */
+    private boolean canStillFinish(Team picker, Player candidate) {
+        Map<String, Integer> index = new LinkedHashMap<>();
+        for (Player p : pool.values()) {
+            index.putIfAbsent(positionKey(p), index.size());
+        }
+        int[] supply = new int[index.size()];
+        for (Player p : pool.values()) {
+            if (p != candidate) {
+                supply[index.get(positionKey(p))]++;
+            }
+        }
+        int[] needs = new int[teams.size()];
+        boolean[][] has = new boolean[teams.size()][supply.length];
+        for (int t = 0; t < teams.size(); t++) {
+            Team team = teams.get(t);
+            needs[t] = totalRounds - team.getRoster().size()
+                - (team == picker ? 1 : 0);
+            for (Player owned : team.getRoster()) {
+                Integer idx = index.get(positionKey(owned));
+                if (idx != null) {
+                    has[t][idx] = true;
+                }
+            }
+            if (team == picker) {
+                has[t][index.get(positionKey(candidate))] = true;
+            }
+        }
+        return canFill(needs, has, supply);
+    }
+
+    /**
+     * Max-flow check: team t needs needs[t] more players, each at a position
+     * it does not hold (has[t][p] false), at most one per position, and
+     * position p has supply[p] players left.
+     */
+    private static boolean canFill(int[] needs, boolean[][] has, int[] supply) {
+        int n = needs.length;
+        int m = supply.length;
+        int source = 0;
+        int sink = n + m + 1;
+        int[][] cap = new int[sink + 1][sink + 1];
+        int total = 0;
+        for (int t = 0; t < n; t++) {
+            cap[source][1 + t] = Math.max(0, needs[t]);
+            total += Math.max(0, needs[t]);
+            for (int p = 0; p < m; p++) {
+                cap[1 + t][1 + n + p] = has[t][p] ? 0 : 1;
+            }
+        }
+        for (int p = 0; p < m; p++) {
+            cap[1 + n + p][sink] = supply[p];
+        }
+        int flow = 0;
+        while (true) {
+            int[] parent = new int[sink + 1];
+            java.util.Arrays.fill(parent, -1);
+            parent[source] = source;
+            java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+            queue.add(source);
+            while (!queue.isEmpty() && parent[sink] < 0) {
+                int u = queue.poll();
+                for (int v = 0; v <= sink; v++) {
+                    if (parent[v] < 0 && cap[u][v] > 0) {
+                        parent[v] = u;
+                        queue.add(v);
+                    }
+                }
+            }
+            if (parent[sink] < 0) {
+                break;
+            }
+            int push = Integer.MAX_VALUE;
+            for (int v = sink; v != source; v = parent[v]) {
+                push = Math.min(push, cap[parent[v]][v]);
+            }
+            for (int v = sink; v != source; v = parent[v]) {
+                cap[parent[v]][v] -= push;
+                cap[v][parent[v]] += push;
+            }
+            flow += push;
+        }
+        return flow == total;
     }
 
     /**

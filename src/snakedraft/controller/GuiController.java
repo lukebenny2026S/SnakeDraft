@@ -57,8 +57,11 @@ public class GuiController {
 
     private boolean newDraft() {
         while (true) {
+            List<Player> pool = PlayerPool.defaultPlayers();
             SetupDialog.Result r = SetupDialog.show(
-                view.isVisible() ? view : null, PlayerPool.defaultPlayers().size());
+                view.isVisible() ? view : null,
+                Math.min(DraftController.MAX_TEAMS, pool.size()),
+                teamCount -> DraftModel.maxRounds(pool, teamCount));
             if (r == null) {
                 return false;
             }

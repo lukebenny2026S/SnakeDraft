@@ -277,7 +277,7 @@ public class DraftGui extends JFrame {
         bar.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xcfd4de)),
             BorderFactory.createEmptyBorder(6, 16, 6, 16)));
-        status.setText("Select a player and press Draft (or Enter).");
+        status.setText("Select a player and press Draft (or Enter). Greyed-out players are positions the team on the clock already has.");
         bar.add(status, BorderLayout.CENTER);
         return bar;
     }
@@ -327,8 +327,11 @@ public class DraftGui extends JFrame {
         updateDraftButton();
 
         updatingTeamBox = true;
-        Team keep = s.lastPicker != null ? s.lastPicker
-            : (onClock != null ? onClock : (Team)teamBox.getSelectedItem());
+        // The roster panel follows the team on the clock after every pick.
+        // When the draft is over, show the team that made the last pick.
+        Team keep = onClock != null ? onClock
+            : (s.lastPicker != null ? s.lastPicker
+                : (Team)teamBox.getSelectedItem());
         teamBox.removeAllItems();
         for (Team t : s.teams) {
             teamBox.addItem(t);
@@ -452,10 +455,28 @@ public class DraftGui extends JFrame {
             : playerModel.get(playerTable.convertRowIndexToModel(row));
     }
 
+    /** True if the team on the clock already holds a player at this position. */
+    private boolean isBlocked(Player p) {
+        if (onClock == null) {
+            return false;
+        }
+        for (Player owned : onClock.getRoster()) {
+            if (owned.getPosition().trim().equalsIgnoreCase(p.getPosition().trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void updateDraftButton() {
         Player p = selectedPlayer();
         if (draftOver) {
             draftButton.setText("Draft complete");
+            draftButton.setEnabled(false);
+        }
+        else if (p != null && isBlocked(p)) {
+            draftButton.setText(onClock.getName() + " already has a "
+                + p.getPosition());
             draftButton.setEnabled(false);
         }
         else if (p == null) {
@@ -471,7 +492,7 @@ public class DraftGui extends JFrame {
 
     private void draftSelected() {
         Player p = selectedPlayer();
-        if (p != null && !draftOver) {
+        if (p != null && !draftOver && !isBlocked(p)) {
             pickListener.accept(p.getName());
         }
     }
@@ -519,19 +540,28 @@ public class DraftGui extends JFrame {
 
     // --------------------------------------------------------------- renderers
 
-    private static final class NameRenderer extends DefaultTableCellRenderer {
+    private final class NameRenderer extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable t, Object v,
             boolean sel, boolean focus, int row, int col) {
+            // The renderer is shared by every row: clear what the last row set.
+            setForeground(null);
+            setFont(null);
             super.getTableCellRendererComponent(t, v, sel, false, row, col);
             setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
             setFont(getFont().deriveFont(Font.PLAIN, 14f));
+            Player p = playerModel.get(t.convertRowIndexToModel(row));
+            if (isBlocked(p)) {
+                // Greyed out: the team on the clock already has this position.
+                setForeground(sel ? t.getSelectionForeground() : new Color(0xa0a6b4));
+                setFont(getFont().deriveFont(Font.ITALIC));
+            }
             return this;
         }
     }
 
     /** Draws a position as a small colored pill. */
-    private static final class PositionRenderer extends DefaultTableCellRenderer {
+    private final class PositionRenderer extends DefaultTableCellRenderer {
         private Color pill = Color.GRAY;
         private Color rowBackground = Color.WHITE;
 
@@ -541,6 +571,10 @@ public class DraftGui extends JFrame {
             super.getTableCellRendererComponent(t, v, sel, false, row, col);
             rowBackground = sel ? t.getSelectionBackground() : t.getBackground();
             pill = POS_COLORS.getOrDefault(String.valueOf(v), Color.GRAY);
+            if (t == playerTable && isBlocked(playerModel.get(
+                t.convertRowIndexToModel(row)))) {
+                pill = new Color(pill.getRed(), pill.getGreen(), pill.getBlue(), 70);
+            }
             setHorizontalAlignment(SwingConstants.CENTER);
             setForeground(Color.WHITE);
             setFont(getFont().deriveFont(Font.BOLD, 11f));

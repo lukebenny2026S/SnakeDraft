@@ -14,6 +14,12 @@ src/snakedraft/model/PlayerPool.java         fixed pool of 40 players for the MV
 src/snakedraft/model/ModelDriver.java        tiny driver: runs a whole draft with no view
 src/snakedraft/view/DraftView.java           prints the board and reads raw text
 src/snakedraft/controller/DraftController.java   setup prompts, draft loop, input checks
+src/snakedraft/GuiMain.java                  starts the graphical version
+src/snakedraft/controller/GuiController.java connects the GUI to the model (turn order for the display)
+src/snakedraft/view/DraftGui.java            main window: turn track, player list, rosters
+src/snakedraft/view/TurnTrack.java           draws the pick order and highlights the team on the clock
+src/snakedraft/view/SetupDialog.java         team count, rounds, and team names
+src/snakedraft/view/BoardState.java          plain values the GUI draws (no DraftModel reference)
 test/...                                     JUnit 4 tests
 ```
 
@@ -24,6 +30,17 @@ All commands below are for Eclipse. The project uses JUnit 4 (already on the bui
 **Model only (no view):** right-click `src/snakedraft/model/ModelDriver.java` > Run As > Java Application. It runs a 3-team, 3-round draft with no view and no input, prints every pick (the order is A B C, C B A, A B C), shows that a pick after the draft ends is rejected, and prints the rosters.
 
 **Model tests:** right-click the `test` folder > Run As > JUnit Test. `TurnQueueTest`, `PlayerTeamTest`, and `DraftModelTest` exercise the model with no view at all. `DraftControllerTest` drives the controller with scripted input.
+
+**Graphical view:** right-click `src/snakedraft/GuiMain.java` > Run As > Java Application.
+
+1. A setup window asks for the number of teams, rounds, and team names.
+2. The banner at the top says who is on the clock. Below it, the turn track shows this round's pick order as a row of team boxes: finished picks are dimmed with a check mark, the team on the clock is highlighted and pulses, and upcoming teams follow to the right. Even rounds run in reverse, which is the snake. With many teams the track scrolls sideways and keeps the current team in view.
+3. Scroll the Available players list with the mouse wheel or the arrow keys. Use the position buttons (QB, RB, ...) and the search box to narrow it. Click a column header to sort.
+4. Select a player and click the Draft button (or press Enter). The button names the player and the team, for example "Draft Joe Burrow for Team 5". There is no undo yet, so there is no double-click drafting.
+5. **One player per position.** A team cannot draft a second player at a position it already has. Those players are greyed out for the team on the clock, and the Draft button says why. The rule lives in `DraftModel.makePick`, so the text version enforces it too. The model also refuses a pick that would leave some team unable to finish (for example, there are only 4 kickers, so teams cannot all wait on a K). That means every team on the clock always has a legal pick. Because each team needs a different position every round, the number of rounds is limited by the pool: `DraftModel.maxRounds` gives the limit, which the setup window and text setup both use (for the 40-player pool, 6 rounds for 4 teams, 5 for 6 teams, 3 for 12 teams).
+6. The Team rosters panel always switches to the team on the clock after every pick. Clicking a team in the turn track jumps to its roster until the next pick. Draft > New Draft... starts over.
+
+The GUI adds no code to `snakedraft.model`. `GuiController` works out each round's order from the team list (odd rounds 1..N, even rounds N..1, the same rule `DraftModel` uses) and `GuiControllerTest` checks that it matches the model's real order.
 
 **Thin view (full app):** right-click `src/snakedraft/Main.java` > Run As > Java Application, then type in the Console:
 
@@ -64,7 +81,7 @@ Yes. Nothing in `snakedraft.model` imports anything from `view` or `controller`,
 
 ### What doesn't work yet
 
-- No position limits or roster balance rules, so a team can draft all QBs.
+- Position rule: each team may draft only one player per position (see below). There are no other roster balance rules.
 - No real data file; the pool is fixed.
 - The full available-player list prints every turn, which gets long.
 - No suggestions for misspelled names (the user just sees "No player named ...").
