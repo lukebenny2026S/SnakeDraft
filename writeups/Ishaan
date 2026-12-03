@@ -1,0 +1,28 @@
+Ishaan Srichitturi: Project 3 Writeup
+What changed from the spec, and why?
+
+The biggest change was how turn order is stored. Our spec had a deque of teams that we would walk forward and backward to make the snake. We built a simpler TurnQueue, our own singly linked chain, that only holds the teams waiting in the current round and gets refilled each round. Then in D4, trading forced a second change. The snake had been computed inside refillQueue, so a traded pick had nowhere to live. We moved the planned order for every round into a roundOrders list, and refillQueue now just reads from it. Smaller changes came from actually running the program. Setup input had no owner in the spec, so it went into the controller. Name matching started ignoring punctuation after a team named "New York" and one named "NewYork" passed setup and then crashed the model constructor, because the controller and model used different rules for what counts as a duplicate.
+
+What does "separation of concerns" mean to you now?
+
+In Week 10 I thought of it as sorting classes into two buckets, model and view. Now I think of it as deciding where each rule lives so it only has to be written once. Position limits are a good example. The check is in one place, DraftModel.makePick, and the text version and the GUI both enforce it without either of them knowing the rule exists. The New York bug was the opposite case: the same rule lived in two places and the two copies disagreed.
+
+Where did keeping the model and view apart pay off?
+
+Testing was the first payoff. We tested TurnQueue with Strings and ran whole drafts in DraftModelTest without a console. The second was trading. In D3 we predicted it would touch DraftModel, DraftController and DraftView and leave TurnQueue, Team and Player alone, and that is exactly what happened. The clearest payoff came at the end, when Jack built the Swing GUI and DraftModel and TurnQueue did not change by a single line.
+
+What did adding the D4 feature reveal, and what would you draw differently?
+
+Trading showed that the queue should never have been deciding the order. Once the order was stored as data instead of computed, the actual trade was just swapping two entries in a list. The hard part ended up being the controller, because team names can contain spaces, so "trade New York 2 Tigers 3" can't be split at fixed positions. If I started over, I would draw roundOrders into the model from day one, plus a pick history next to the queue. Right now the model only knows who is waiting, not who already picked, and a lot of features would want that history.
+
+Where did MVC feel like overhead, and how did you handle it?
+
+Mostly in the controller. Every turn it reads five or six getters just so the view can redraw the board. The GUI made this bigger: it can't touch the model, so the controller builds a BoardState of about fourteen values after every pick, and the trade window needed its own TradeActions interface. The text view also counts positions for display, which duplicates a count the model already makes. We accepted the extra code, because the alternative was giving the view a model reference, and that would have broken the reason the GUI was so cheap to add.
+
+How did your approach to GenAI shift across all three projects?
+
+[One or two sentences on how you used GenAI in Projects 1 and 2, from your GenAI notes.] In this project it went from helping draft our scope and spec to generating a first version of the code from our spec, and that changed what my job was. Since I could get working code quickly, the real work became reading it closely enough to defend it and testing it against what we said we would build. It was good at following a clear spec and at listing the classes a feature would touch. It was worse at catching bugs that only show up between layers. The New York crash slipped through until a review compared the controller and the model side by side. The lesson for me was to give it the spec and the existing code together, then run everything myself before trusting it.
+
+GenAI Statement
+
+During the preparation of this writeup, I, Ishaan Srichitturi, used Claude to help organize and draft my answers from our project documents, code and commit history. After using this tool, I reviewed and edited the content as needed to make sure it is accurate and reflects my own experience, and I take full responsibility for the content in relation to grading. I understand that I am responsible for being able to complete this work without the use of assistance.
