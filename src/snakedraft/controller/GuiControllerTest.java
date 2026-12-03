@@ -167,6 +167,43 @@ public class GuiControllerTest {
         assertFalse(GuiController.boardState(model, null).canTrade);
     }
 
+    // ----------------------------------------------------------------- reset
+
+    @Test
+    public void freshModelHasNoPicksTradesOrOldRosters() {
+        List<String> names = Arrays.asList("A", "B", "C");
+        DraftModel played = GuiController.newModel(names, 3, PlayerPool.defaultPlayers());
+        played.tradePicks("A", 2, "B", 3);
+        for (int i = 0; i < 9; i++) {
+            for (Player p : played.getAvailablePlayers()) {
+                try {
+                    played.makePick(p.getName());
+                    break;
+                }
+                catch (IllegalArgumentException e) {
+                    // at a limit; try the next player
+                }
+            }
+        }
+        assertTrue(played.isDraftOver());
+
+        DraftModel fresh = GuiController.newModel(names, 3, PlayerPool.defaultPlayers());
+        assertFalse(fresh.isDraftOver());
+        assertEquals(1, fresh.getCurrentRound());
+        assertEquals(1, fresh.getPickNumber());
+        assertEquals("A", fresh.getTeamOnClock().getName());
+        assertEquals(PlayerPool.defaultPlayers().size(),
+            fresh.getAvailablePlayers().size());
+        assertEquals("[[A, B, C], [C, B, A], [A, B, C]]",
+            GuiController.orderNames(fresh).toString());
+        assertFalse(GuiController.boardState(fresh, null).hasTradedPicks());
+        for (Team t : fresh.getTeams()) {
+            assertTrue(t.getRoster().isEmpty());
+        }
+        // The played draft's teams were not reused or emptied behind its back.
+        assertEquals(3, played.getTeams().get(0).getRoster().size());
+    }
+
     // ---------------------------------------------------------------- limits
 
     @Test

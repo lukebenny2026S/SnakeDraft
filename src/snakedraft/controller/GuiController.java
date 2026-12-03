@@ -24,6 +24,8 @@ public class GuiController implements TradeActions {
 
     private final DraftGui view;
     private DraftModel model;
+    private List<String> teamNames = new ArrayList<>();
+    private int rounds;
 
     /**
      * Connects a new GUI to the controller.
@@ -38,6 +40,7 @@ public class GuiController implements TradeActions {
         this.view = view;
         view.setPickListener(this::handlePick);
         view.setNewDraftListener(this::restart);
+        view.setResetListener(this::resetDraft);
         view.setTradeActions(this);
     }
 
@@ -71,12 +74,9 @@ public class GuiController implements TradeActions {
                 return false;
             }
             try {
-                List<Team> teams = new ArrayList<>();
-                for (String name : r.teamNames) {
-                    teams.add(new Team(name));
-                }
-                model = new DraftModel(teams, pool, r.rounds,
-                    DraftModel.defaultPositionLimits());
+                model = newModel(r.teamNames, r.rounds, pool);
+                teamNames = new ArrayList<>(r.teamNames);
+                rounds = r.rounds;
                 view.resetFilters();
                 refresh(null);
                 return true;
@@ -85,6 +85,31 @@ public class GuiController implements TradeActions {
                 view.showErrorDialog(e.getMessage());
             }
         }
+    }
+
+    /**
+     * Starts the same draft over: same teams in the same order, same number
+     * of rounds, a full player pool, no picks and no trades.
+     */
+    public void resetDraft() {
+        model = newModel(teamNames, rounds, PlayerPool.defaultPlayers());
+        view.resetFilters();
+        refresh(null);
+        view.showInfo("Draft reset. " + model.getTeamOnClock().getName()
+            + " is on the clock in round 1.");
+    }
+
+    /**
+     * Builds a fresh draft: new Team objects (so no old rosters), a full
+     * pool, the default position limits and the untouched snake order.
+     */
+    static DraftModel newModel(List<String> names, int rounds, List<Player> pool) {
+        List<Team> teams = new ArrayList<>();
+        for (String name : names) {
+            teams.add(new Team(name));
+        }
+        return new DraftModel(teams, pool, rounds,
+            DraftModel.defaultPositionLimits());
     }
 
     /**

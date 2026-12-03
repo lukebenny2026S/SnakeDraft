@@ -74,6 +74,7 @@ public class DraftGui extends JFrame {
 
     private Consumer<String> pickListener = name -> { };
     private Runnable newDraftListener = () -> { };
+    private Runnable resetListener = () -> { };
 
     // Header
     private final JLabel roundLabel = new JLabel();
@@ -132,6 +133,11 @@ public class DraftGui extends JFrame {
     /** @param listener called when the user asks for a new draft */
     public void setNewDraftListener(Runnable listener) {
         this.newDraftListener = listener;
+    }
+
+    /** @param listener called after the user confirms resetting a finished draft */
+    public void setResetListener(Runnable listener) {
+        this.resetListener = listener;
     }
 
     /** @param actions what the trade window may ask for and do */
@@ -254,7 +260,7 @@ public class DraftGui extends JFrame {
         draftButton.setEnabled(false);
         draftButton.setFont(draftButton.getFont().deriveFont(Font.BOLD, 14f));
         draftButton.setPreferredSize(new Dimension(300, 38));
-        draftButton.addActionListener(e -> draftSelected());
+        draftButton.addActionListener(e -> draftButtonPressed());
         south.add(draftButton, BorderLayout.EAST);
         panel.add(south, BorderLayout.SOUTH);
 
@@ -384,7 +390,7 @@ public class DraftGui extends JFrame {
         showRoster((Team)teamBox.getSelectedItem());
 
         if (s.over) {
-            setStatus("All picks are in. Choose a team above to review its roster.", OK);
+            setStatus("All picks are in. Choose a team above to review its roster, or press Reset Draft to start over.", OK);
         }
     }
 
@@ -525,8 +531,8 @@ public class DraftGui extends JFrame {
     private void updateDraftButton() {
         Player p = selectedPlayer();
         if (draftOver) {
-            draftButton.setText("Draft complete");
-            draftButton.setEnabled(false);
+            draftButton.setText("Reset Draft");
+            draftButton.setEnabled(true);
         }
         else if (p != null && isBlocked(p)) {
             String pos = p.getPosition().trim().toUpperCase();
@@ -542,6 +548,21 @@ public class DraftGui extends JFrame {
             draftButton.setText("Draft " + p.getName() + " for "
                 + (onClock == null ? "?" : onClock.getName()));
             draftButton.setEnabled(true);
+        }
+    }
+
+    /** The big button drafts the selected player, or resets once the draft is over. */
+    private void draftButtonPressed() {
+        if (!draftOver) {
+            draftSelected();
+            return;
+        }
+        int answer = JOptionPane.showConfirmDialog(this,
+            "<html>Reset the draft?<br>All picks and trades will be cleared and the "
+            + "draft restarts<br>from round 1 with the same teams and rounds.</html>",
+            "Reset Draft", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (answer == JOptionPane.YES_OPTION) {
+            resetListener.run();
         }
     }
 
