@@ -192,8 +192,8 @@ Our likely next feature is undo the last pick. It would be much cheaper if `Draf
 | `DraftView.java` | Ishaan | Generated with GenAI (Claude) (D3), then the trade display, help guide and roster status (D4); reviewed and tested |
 | `DraftController.java` | Ishaan | Generated with GenAI (Claude) (D3), then trade parsing, the guided trade, and the `order` and `help` commands (D4); reviewed, ran and tested |
 | `TurnQueueTest.java` | Ishaan | Generated with GenAI (Claude), including the D4 interleaved enqueue/dequeue tests; reviewed and ran |
-| `PlayerTeamTest.java` | Ishaan | Generated with GenAI (Claude), reviewed and ran |
-| `DraftModelTest.java` | Ishaan | Generated with GenAI (Claude), including the D4 trade and position-limit tests; reviewed and ran |
+| `PlayerTeamTest.java` | Shreyas | Generated with GenAI (Claude), reviewed and ran |
+| `DraftModelTest.java` | Shreyas | Generated with GenAI (Claude), including the D4 trade and position-limit tests; reviewed and ran |
 | `DraftControllerTest.java` | Ishaan | Generated with GenAI (Claude), including the D4 trade, guided trade, help, order and limit tests; reviewed and ran |
 | `DraftViewTest.java` | Jack (Ishaan added D4 tests) | Jack wrote the view tests and moved every test file into its class's package. Ishaan added the D4 tests for `showTradeResult`, `showRoundOrder`, `showHelp` and `showTeamStatus` with GenAI (Claude). |
 
