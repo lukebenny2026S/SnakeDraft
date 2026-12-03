@@ -1,0 +1,31 @@
+1. What changed from the spec, and why?
+Our biggest change was the queue. We originally planned a doubly linked deque where teams were removed once their roster filled, 
+but we switched to a TurnQueue that holds only the teams waiting in the current round and refills in reverse each round. That answered our first unknown, 
+because rebuilding needs only basic operations and is easier to test. We also moved rosters into Team, cut the queue to enqueue, dequeue, peek, isEmpty and size, and added a controller so input handling stays out of the model and view.
+A GenAI review of our design doc also caught that the pool could run out mid-draft, 
+so the constructor now rejects a pool smaller than teams times rounds.
+
+2. What does "separation of concerns" mean to you after this project?
+It means each class owns one kind of decision and doesn't need to know how the others make theirs. 
+The model decides what is legal, the view decides how things look, and the controller decides what to do with typed text. 
+The best proof was that picking out of turn stopped being a bad-input case, since the model decides who is on the clock and the user can't choose. 
+Putting a rule in the right layer can make a whole class of errors impossible.
+
+3. Where did keeping the model and view apart pay off?
+Testing was the biggest win. TurnQueue is tested with Strings and no draft, and DraftModel's picks and snake refill run without any console, so our whole test plan never needed the view. 
+The view only knows Player and Team getters and plain values, so it wouldn't change if we replaced the turn-order logic or later swapped in a GUI. 
+It also made undo easy to add, because the feature was almost entirely a model change.
+
+4. What did adding undo reveal about your design, and what would you draw differently?
+Undo showed that our design stores turn order but not history. The queue only holds the teams still waiting, and dequeue throws away who just picked, so undo had to put the team back at the front, roll back the round if a refill had just happened, and reopen a finished draft. 
+The irony is that we cut the extra deque operations in the spec because the refill design never removed from the back, and undo is the first feature that wants them. If we started over, we'd draw a pick-history box in the model next to the TurnQueue and treat turn order as a function of the pick number, 
+since the snake order is deterministic.
+
+5. Where did MVC feel like overhead, and how did you handle it?
+It felt heaviest in the controller, because every update has to pass through it, with the controller reading getters after each model call and handing the values to the view. 
+That seemed like a lot of plumbing for a small terminal app. We handled it by keeping the controller thin, with no draft rules in it, and by skipping the observer pattern. 
+One user action causes exactly one state change, so the controller always knows when to refresh.
+
+6. How did your approach to using GenAI shift across all three projects?
+Unlike the past two projects, we moved from using GenAI mainly to draft and brainstorm toward using it to compare options and review our work, like weighing the two queue designs and catching the pool-size problem. 
+By the later deliverables we also asked it for code and tests, and learned to treat its output as a draft. We read every file, ran the tests ourselves, and kept only what we could explain.
